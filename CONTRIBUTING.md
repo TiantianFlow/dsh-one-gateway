@@ -56,5 +56,10 @@ User-visible or security-relevant changes should update English and Simplified
 Chinese READMEs with equivalent security content, not a translated marketing
 summary.
 
+Keep **Getting started** / **快速开始** as the first section after the short
+pitch: one install command and one setup command, with no provider flags.
+Provider-specific, local-checkout, `--print`, and `--yes` variants belong in
+**Setup in detail** / **详细安装**, not above the fold.
+
 Pull requests should cover user impact, security impact, tests, provider
 versions touched, and docs.

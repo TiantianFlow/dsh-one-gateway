@@ -1,5 +1,8 @@
 # Guided setup is the supported onboarding path:
-#   dsh plugin --profile web exec dsh-one-gateway -- setup --provider tailscale-serve
+#   dsh plugin --profile web exec dsh-gateway -- setup
+#
+# Provider-specific flags (for example --provider tailscale-serve) are optional.
+# Omit --provider in a TTY to choose from a menu.
 #
 # The gateway listener is fixed at 127.0.0.1:3088 and forwards only to the
 # local DSH Web server at 127.0.0.1:3080. Do not add listener or upstream
