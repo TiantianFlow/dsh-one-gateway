@@ -11,10 +11,45 @@
 <p align="center"><strong>Share DSH Web with the people you choose — not your whole network.</strong></p>
 
 A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) plugin
-that puts a private, zero-trust gateway in front of DSH Web. Callers authenticate
-through Tailscale Serve, Cloudflare Access, or — on Headscale — a generated
-gateway credential in front of private TCP Serve. One private allowlist decides
-who gets in. There is no user-chosen password to manage.
+that puts a private, zero-trust gateway in front of DSH Web. One allowlist.
+No user-chosen password. Being on the same Wi-Fi, tailnet, or mesh is **never**
+enough to get in.
+
+## Getting started
+
+You need a working local DSH Web profile and Node.js 20+ (normally supplied by
+DSH). Installing the plugin does nothing until you run setup. Nothing is
+exposed.
+
+**Install**
+
+```sh
+dsh plugin --profile web add github:TiantianFlow/dsh-one-gateway
+```
+
+**Set up**
+
+```sh
+dsh plugin --profile web exec dsh-gateway -- setup
+```
+
+Setup opens a menu, previews a plan, and waits for you to confirm. It refuses
+public or anonymous defaults. Operators on Tailscale.com are steered to
+identity-aware Tailscale Serve.
+
+Then restart the DSH Web process you already own, and open the configured HTTPS
+origin as an allowlisted principal. Port 3088 itself remains unreachable from
+the LAN and from the provider network.
+
+The full command is `dsh-one-gateway`; `dsh-gateway` is a shorter alias.
+Cloudflare Access, Headscale, local checkouts, and unattended flags are in
+[Setup in detail](#setup-in-detail).
+
+## What you get
+
+An exact principal allowlist in front of DSH, a loopback-only HTTP/WebSocket
+proxy, and a single onboarding command that previews a plan and refuses public
+or anonymous defaults.
 
 The gateway and DSH stay on loopback. Tailscale Serve, Cloudflare Tunnel with
 Cloudflare Access, or Headscale via Tailscale TCP Serve is only the private
@@ -30,12 +65,8 @@ Allowlisted browser ─ HTTPS ─> provider ingress (Tailscale Serve, Cloudflare
                                          127.0.0.1:3088   127.0.0.1:3080
 ```
 
-**What you get:** an exact principal allowlist in front of DSH, a loopback-only
-HTTP/WebSocket proxy, and a single onboarding command that previews a plan and
-refuses public or anonymous defaults. Installing the plugin does nothing until
-you run setup.
-
-The full command is `dsh-one-gateway`; a shorter `dsh-gateway` alias is installed too, for typing convenience.
+Callers authenticate through Tailscale Serve, Cloudflare Access, or — on
+Headscale — a generated gateway credential in front of private TCP Serve.
 
 ## How this is different
 
@@ -81,20 +112,71 @@ leaves loopback.
    and Headscale TCP Serve share one loopback gateway. A new provider is
    another adapter, not another product.
 
-## What this plugin does not do
+## Setup in detail
 
-- Make DSH itself multi-tenant, or reduce the privileges of an allowlisted user
-  (every allowlisted principal is a full DSH administrator).
-- Treat device, node, or mesh membership as human identity.
-- Expose a configurable generic reverse proxy or an arbitrary trusted-header
-  name.
-- Support public anonymous tunnels, Funnel, or Cloudflare quick tunnels.
-- Manage provider-wide ACLs, DNS zones, or account policies.
-- Auto-remove persistent provider routes on uninstall.
-- Accept user-chosen passwords.
-- Run more than one ingress provider in one gateway instance.
-- Protect you from a malicious same-host administrator or any process that can
-  already read DSH memory/configuration or connect directly to DSH loopback.
+In a terminal, omit `--provider` to choose from a menu — that is the command
+in [Getting started](#getting-started). Detection of a local executable is a
+hint and, when exactly one provider is found, a default — not a configuration
+check. Pass `--provider` to skip the menu. Non-interactive setup still
+auto-selects when exactly one provider executable is detected, and otherwise
+requires `--provider`. Headscale TCP Serve is listed when the live node is on
+Headscale.
+
+From a local checkout instead of GitHub:
+
+```sh
+dsh plugin --profile web add -w /path/to/dsh-one-gateway
+```
+
+Tailscale Serve:
+
+```sh
+dsh plugin --profile web exec dsh-gateway -- setup --provider tailscale-serve
+```
+
+Cloudflare Access (you configure Access yourself; the gateway only verifies
+the token locally). You must already have an Access application forwarding
+only to `127.0.0.1:3088`:
+
+```sh
+dsh plugin --profile web exec dsh-gateway -- setup --provider cloudflare-access \
+  --external-origin 'https://dsh.example.invalid' \
+  --team-origin 'https://team.example.invalid' \
+  --application-audience 'replace-with-access-application-audience' \
+  --trusted-principal 'email:operator@example.invalid'
+```
+
+In a TTY, omitted Cloudflare values are collected interactively in this
+order: existing Access origin, team origin, application audience, trusted
+email. Unattended `--yes` still requires all four flags. Setup never creates
+a tunnel, DNS record, or Access application.
+
+Headscale TCP Serve (private reachability plus a generated gateway
+credential; you supply the certificate). Setup on Tailscale.com will not
+offer this as an equal menu choice:
+
+```sh
+dsh plugin --profile web exec dsh-gateway -- setup --provider headscale-tcp-serve \
+  --tls-cert /path/to/dsh-one-gateway/cert.pem \
+  --tls-key /path/to/dsh-one-gateway/key.pem \
+  --credential-store /path/to/dsh-one-gateway/credentials.json \
+  --trusted-principal operator-1
+```
+
+TCP Serve does not terminate HTTPS and does not prove identity. The gateway
+terminates TLS on `127.0.0.1:3088` with that operator-supplied certificate.
+Clients must trust the certificate; this pass does not generate a private
+CA. After confirmation, setup issues one credential, prints the raw secret
+once, and never writes it to the profile. `--print` issues nothing.
+
+Confirmation writes an enabled profile entry. Setup never guesses, kills, or
+restarts your supervisor. Restart the DSH Web process you already own.
+
+Use `--print` to preview without writing. In a TTY, `--print` may still prompt
+for a provider and missing values, but it never writes a profile, provider
+resource, or credential. Non-interactive `--yes` requires every
+security-sensitive value to be supplied explicitly. `--yes` skips only the
+final write confirmation; it does not invent a provider or Cloudflare values.
 
 ## Supported providers
 
@@ -116,80 +198,20 @@ anonymous public tunnel. Local token validation is solid. The gateway cannot
 machine-prove that Access remains attached to the tunnel without broad account
 credentials; setup says so, and it still refuses a missing or invalid JWT.
 
-## Quick start
+## What this plugin does not do
 
-You need a working local DSH Web profile and Node.js 20+ (normally supplied by
-DSH).
-
-1. **Install the plugin.** This neither starts a listener nor changes provider
-   state. Nothing is exposed until you run setup.
-
-   ```sh
-   dsh plugin --profile web add -w /path/to/dsh-one-gateway
-   ```
-
-2. **Run guided setup and confirm the displayed plan.**
-
-   In a terminal, omit `--provider` to choose from a menu. Operators on
-   Tailscale.com are steered to identity-aware Tailscale Serve; Headscale TCP
-   Serve is listed when the live node is on Headscale. Detection of a local
-   executable is a hint and, when exactly one provider is found, a default —
-   not a configuration check. Pass `--provider` to skip the menu.
-   Non-interactive setup still auto-selects when exactly one provider
-   executable is detected, and otherwise requires `--provider`.
-
-   Tailscale Serve:
-
-   ```sh
-   dsh plugin --profile web exec dsh-gateway -- setup --provider tailscale-serve
-   ```
-
-   Cloudflare Access (you configure Access yourself; the gateway only verifies
-   the token locally). You must already have an Access application forwarding
-   only to `127.0.0.1:3088`:
-
-   ```sh
-   dsh plugin --profile web exec dsh-gateway -- setup --provider cloudflare-access \
-     --external-origin 'https://dsh.example.invalid' \
-     --team-origin 'https://team.example.invalid' \
-     --application-audience 'replace-with-access-application-audience' \
-     --trusted-principal 'email:operator@example.invalid'
-   ```
-
-   In a TTY, omitted Cloudflare values are collected interactively in this
-   order: existing Access origin, team origin, application audience, trusted
-   email. Unattended `--yes` still requires all four flags. Setup never creates
-   a tunnel, DNS record, or Access application.
-
-   Headscale TCP Serve (private reachability plus a generated gateway
-   credential; you supply the certificate). Setup on Tailscale.com will not
-   offer this as an equal menu choice:
-
-   ```sh
-   dsh plugin --profile web exec dsh-gateway -- setup --provider headscale-tcp-serve \
-     --tls-cert /path/to/dsh-one-gateway/cert.pem \
-     --tls-key /path/to/dsh-one-gateway/key.pem \
-     --credential-store /path/to/dsh-one-gateway/credentials.json \
-     --trusted-principal operator-1
-   ```
-
-   TCP Serve does not terminate HTTPS and does not prove identity. The gateway
-   terminates TLS on `127.0.0.1:3088` with that operator-supplied certificate.
-   Clients must trust the certificate; this pass does not generate a private
-   CA. After confirmation, setup issues one credential, prints the raw secret
-   once, and never writes it to the profile. `--print` issues nothing.
-
-   Confirmation writes an enabled profile entry. Setup never guesses, kills, or
-   restarts your supervisor. Restart the DSH Web process you already own.
-
-3. **Open the configured HTTPS origin as an allowlisted principal.** Port 3088
-   itself remains unreachable from the LAN and from the provider network.
-
-Use `--print` to preview without writing. In a TTY, `--print` may still prompt
-for a provider and missing values, but it never writes a profile, provider
-resource, or credential. Non-interactive `--yes` requires every
-security-sensitive value to be supplied explicitly. `--yes` skips only the
-final write confirmation; it does not invent a provider or Cloudflare values.
+- Make DSH itself multi-tenant, or reduce the privileges of an allowlisted user
+  (every allowlisted principal is a full DSH administrator).
+- Treat device, node, or mesh membership as human identity.
+- Expose a configurable generic reverse proxy or an arbitrary trusted-header
+  name.
+- Support public anonymous tunnels, Funnel, or Cloudflare quick tunnels.
+- Manage provider-wide ACLs, DNS zones, or account policies.
+- Auto-remove persistent provider routes on uninstall.
+- Accept user-chosen passwords.
+- Run more than one ingress provider in one gateway instance.
+- Protect you from a malicious same-host administrator or any process that can
+  already read DSH memory/configuration or connect directly to DSH loopback.
 
 ## What each auth mode proves
 

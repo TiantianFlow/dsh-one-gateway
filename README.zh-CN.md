@@ -11,18 +11,49 @@
 <p align="center"><strong>把 DSH Web 分享给指定的人——而不是整个网络。</strong></p>
 
 这是一个 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
-(DSH) 插件：在 DSH Web 前面放一层私有的零信任网关。调用方通过 Tailscale Serve、
-Cloudflare Access，或（在 Headscale 上）私有 TCP Serve 前面的系统生成网关凭证
-完成认证；一份私有允许名单决定谁能进来。没有用户自选密码要你管。
+(DSH) 插件：在 DSH Web 前面放一层私有的零信任网关。一份允许名单。没有用户
+自选密码。同一 Wi-Fi、同一 tailnet 或同一 mesh，**从来不够**让你进来。
 
-它**不是**内网穿透工具，也不替代 Tailscale / Cloudflare。它为你已有的
-Tailscale / Cloudflare 内网穿透方案加上身份校验——自托管的访问控制，面向零信任
-家庭实验室：能连上不等于被允许。
+它**不是**内网穿透工具，也不替代 Tailscale / Cloudflare。它为你已有的私有入口
+加上身份校验。
+
+## 快速开始
+
+需要可用的本地 DSH Web profile，以及 Node.js 20+（通常由 DSH 提供）。只安装
+插件不会做任何事，直到你运行 setup。在此之前，什么都不会暴露出去。
+
+**安装**
+
+```sh
+dsh plugin --profile web add github:TiantianFlow/dsh-one-gateway
+```
+
+**配置**
+
+```sh
+dsh plugin --profile web exec dsh-gateway -- setup
+```
+
+setup 会打开菜单、预览计划，等你确认后才写入。它会拒绝公开或匿名的默认值。
+Tailscale.com 上的操作员会被引导到有身份的 Tailscale Serve。
+
+然后重启你已经在用的 DSH Web 进程，以允许名单中的主体打开配置的 HTTPS origin。
+3088 端口本身从局域网和入口网络都不可达。
+
+完整命令是 `dsh-one-gateway`；`dsh-gateway` 是较短的别名。Cloudflare Access、
+Headscale、本地目录安装，以及无人值守标志见
+[详细安装](#详细安装)。
+
+## 你得到的是什么
+
+DSH 前面的精确主体允许名单、仅回环的 HTTP/WebSocket 代理，以及一条会预览计划
+并拒绝公开/匿名默认值的引导命令。
 
 回环网关和 DSH 都只监听回环地址。受支持的入口（Tailscale Serve，带
 Cloudflare Access 的 Cloudflare Tunnel，或 Headscale 上的 Tailscale TCP Serve）
 只负责把请求送到本机。加入该私有网络 **从来不是**授权决定。任何请求在转发到
-DSH 之前，都必须解析出一个明确的、在允许名单中的主体。
+DSH 之前，都必须解析出一个明确的、在允许名单中的主体。那就是自托管的访问控制，
+面向零信任家庭实验室：能连上不等于被允许。
 
 ```text
 允许名单中的浏览器 ─ HTTPS ─> 入口（Tailscale Serve、Cloudflare Access，
@@ -31,11 +62,8 @@ DSH 之前，都必须解析出一个明确的、在允许名单中的主体。
                                          127.0.0.1:3088  127.0.0.1:3080
 ```
 
-**你得到的是：** DSH 前面的精确主体允许名单、仅回环的 HTTP/WebSocket 代理，以及
-一条会预览计划并拒绝公开/匿名默认值的引导命令。只安装插件不会做任何事，直到你
-运行 setup。
-
-完整命令是 `dsh-one-gateway`；同时安装较短的 `dsh-gateway` 别名，方便输入。
+调用方通过 Tailscale Serve、Cloudflare Access，或（在 Headscale 上）私有 TCP
+Serve 前面的系统生成网关凭证完成认证。
 
 ## 和同类插件的差别
 
@@ -69,18 +97,62 @@ DSH 之前，都必须解析出一个明确的、在允许名单中的主体。
    Tailscale Serve、带 Access 的 Cloudflare Tunnel，以及 Headscale TCP Serve
    共用同一个回环网关。新的入口是再加一个适配器，不是再做一个产品。
 
-## 明确不做
+## 详细安装
 
-- 让 DSH 本身变成多租户，或降低允许名单用户的权限（每个被允许的主体都是完整的
-  DSH 管理员）。
-- 把设备、节点或 mesh 成员身份当成人类身份。
-- 提供可配置的通用反向代理，或任意可信任头名称。
-- 支持公开匿名隧道、Funnel 或 Cloudflare quick tunnel。
-- 管理入口级 ACL、DNS 区或账号策略。
-- 卸载时自动删除持久化的入口路由。
-- 接受用户自选密码。
-- 在一个网关实例中同时运行多个入口。
-- 防御恶意的本机管理员，或已经能读取 DSH 内存/配置、或能直连 DSH 回环的进程。
+在终端里省略 `--provider` 会打开菜单——也就是[快速开始](#快速开始)里的那条
+命令。检测到本地可执行文件只是提示；当恰好检测到一个入口时，它会成为默认值
+——不是配置校验。传入 `--provider` 可跳过菜单。非交互 setup 在恰好检测到一个
+入口可执行文件时仍会自动选择，否则必须提供 `--provider`。当现场节点在
+Headscale 上时，才会列出 Headscale TCP Serve。
+
+从本地目录安装，而不是从 GitHub：
+
+```sh
+dsh plugin --profile web add -w /path/to/dsh-one-gateway
+```
+
+Tailscale Serve：
+
+```sh
+dsh plugin --profile web exec dsh-gateway -- setup --provider tailscale-serve
+```
+
+Cloudflare Access（你自己配置 Access；网关只在本地校验令牌）。你必须已经有
+一个只转发到 `127.0.0.1:3088` 的 Access 应用：
+
+```sh
+dsh plugin --profile web exec dsh-gateway -- setup --provider cloudflare-access \
+  --external-origin 'https://dsh.example.invalid' \
+  --team-origin 'https://team.example.invalid' \
+  --application-audience 'replace-with-access-application-audience' \
+  --trusted-principal 'email:operator@example.invalid'
+```
+
+在 TTY 中，未提供的 Cloudflare 值会按此顺序交互收集：已有 Access origin、
+团队 origin、应用 audience、受信任邮箱。无人值守的 `--yes` 仍必须提供全部
+四个标志。setup 不会创建隧道、DNS 记录或 Access 应用。
+
+Headscale TCP Serve（私有可达性加上系统生成的网关凭证；证书由你提供）。
+在 Tailscale.com 上，setup 不会把它当作同等权重的菜单项：
+
+```sh
+dsh plugin --profile web exec dsh-gateway -- setup --provider headscale-tcp-serve \
+  --tls-cert /path/to/dsh-one-gateway/cert.pem \
+  --tls-key /path/to/dsh-one-gateway/key.pem \
+  --credential-store /path/to/dsh-one-gateway/credentials.json \
+  --trusted-principal operator-1
+```
+
+TCP Serve 不终止 HTTPS，也不证明身份。网关在 `127.0.0.1:3088` 上用你提供的
+证书终止 TLS。客户端必须信任该证书；本轮不生成私有 CA。确认后，setup 签发
+一份凭证，明文只显示一次，绝不写入 profile。`--print` 不会签发任何凭证。
+
+确认后才会写入启用的 profile 条目。setup 不会猜测、杀死或重启你的
+supervisor。请自行重启你已经在用的 DSH Web 进程。
+
+用 `--print` 只预览不写入。在 TTY 中，`--print` 仍可能询问入口和缺失值，但
+绝不会写入 profile、入口资源或凭证。非交互 `--yes` 必须显式提供所有安全敏感
+值。`--yes` 只跳过最后的写入确认，不会替你发明入口或 Cloudflare 参数。
 
 ## 受支持的入口
 
@@ -99,70 +171,18 @@ Cloudflare 细节：Access 保护的应用常常可以从互联网访问。未�
 道。本地令牌校验是扎实的。网关无法在没有宽权限账号凭证的情况下机器证明
 Access 仍附着在该隧道上；setup 会如实说明，并且仍然拒绝缺失或无效的 JWT。
 
-## 快速开始
+## 明确不做
 
-需要可用的本地 DSH Web profile，以及 Node.js 20+（通常由 DSH 提供）。
-
-1. **安装插件。** 这不会启动监听，也不会改入口状态。在你运行 setup 之前，什么
-   都不会暴露出去。
-
-   ```sh
-   dsh plugin --profile web add -w /path/to/dsh-one-gateway
-   ```
-
-2. **运行引导 setup，并确认显示的计划。**
-
-   在终端里省略 `--provider` 会打开菜单。Tailscale.com 上的操作员会被引导到
-   有身份的 Tailscale Serve；当现场节点在 Headscale 上时，才会列出 Headscale
-   TCP Serve。检测到本地可执行文件只是提示；当恰好检测到一个入口时，它会成为
-   默认值——不是配置校验。传入 `--provider` 可跳过菜单。非交互 setup 在恰好
-   检测到一个入口可执行文件时仍会自动选择，否则必须提供 `--provider`。
-
-   Tailscale Serve：
-
-   ```sh
-   dsh plugin --profile web exec dsh-gateway -- setup --provider tailscale-serve
-   ```
-
-   Cloudflare Access（你自己配置 Access；网关只在本地校验令牌）。你必须已经有
-   一个只转发到 `127.0.0.1:3088` 的 Access 应用：
-
-   ```sh
-   dsh plugin --profile web exec dsh-gateway -- setup --provider cloudflare-access \
-     --external-origin 'https://dsh.example.invalid' \
-     --team-origin 'https://team.example.invalid' \
-     --application-audience 'replace-with-access-application-audience' \
-     --trusted-principal 'email:operator@example.invalid'
-   ```
-
-   在 TTY 中，未提供的 Cloudflare 值会按此顺序交互收集：已有 Access origin、
-   团队 origin、应用 audience、受信任邮箱。无人值守的 `--yes` 仍必须提供全部
-   四个标志。setup 不会创建隧道、DNS 记录或 Access 应用。
-
-   Headscale TCP Serve（私有可达性加上系统生成的网关凭证；证书由你提供）。
-   在 Tailscale.com 上，setup 不会把它当作同等权重的菜单项：
-
-   ```sh
-   dsh plugin --profile web exec dsh-gateway -- setup --provider headscale-tcp-serve \
-     --tls-cert /path/to/dsh-one-gateway/cert.pem \
-     --tls-key /path/to/dsh-one-gateway/key.pem \
-     --credential-store /path/to/dsh-one-gateway/credentials.json \
-     --trusted-principal operator-1
-   ```
-
-   TCP Serve 不终止 HTTPS，也不证明身份。网关在 `127.0.0.1:3088` 上用你提供的
-   证书终止 TLS。客户端必须信任该证书；本轮不生成私有 CA。确认后，setup 签发
-   一份凭证，明文只显示一次，绝不写入 profile。`--print` 不会签发任何凭证。
-
-   确认后才会写入启用的 profile 条目。setup 不会猜测、杀死或重启你的
-   supervisor。请自行重启你已经在用的 DSH Web 进程。
-
-3. **以允许名单中的主体打开配置的 HTTPS origin。** 3088 端口本身从局域网和
-   入口网络都不可达。
-
-用 `--print` 只预览不写入。在 TTY 中，`--print` 仍可能询问入口和缺失值，但
-绝不会写入 profile、入口资源或凭证。非交互 `--yes` 必须显式提供所有安全敏感
-值。`--yes` 只跳过最后的写入确认，不会替你发明入口或 Cloudflare 参数。
+- 让 DSH 本身变成多租户，或降低允许名单用户的权限（每个被允许的主体都是完整的
+  DSH 管理员）。
+- 把设备、节点或 mesh 成员身份当成人类身份。
+- 提供可配置的通用反向代理，或任意可信任头名称。
+- 支持公开匿名隧道、Funnel 或 Cloudflare quick tunnel。
+- 管理入口级 ACL、DNS 区或账号策略。
+- 卸载时自动删除持久化的入口路由。
+- 接受用户自选密码。
+- 在一个网关实例中同时运行多个入口。
+- 防御恶意的本机管理员，或已经能读取 DSH 内存/配置、或能直连 DSH 回环的进程。
 
 ## 每种认证模式证明什么
 
