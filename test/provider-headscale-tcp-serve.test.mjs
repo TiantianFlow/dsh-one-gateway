@@ -42,6 +42,14 @@ test('TCP Serve create argv is the pinned --tcp --bg spelling', () => {
   assert.deepEqual(tcpServeArgv(443), ['serve', '--tcp', '443', '--bg', 'tcp://127.0.0.1:3088'])
 })
 
+test('custom listenPort is used for TCP Serve creation, verification and conflict detection', async () => {
+  const status = { TCP: { '8443': { TCPForward: '127.0.0.1:3089' } } }
+  const script = scriptedRunner([commandResult({}), commandResult({}), commandResult(status)])
+  await ensureHeadscaleTcpServe({ binary: '/usr/local/bin/tailscale', externalOrigin: ORIGIN, listenPort: 3089, run: script.run })
+  assert.deepEqual(script.calls[1].argv, ['serve', '--tcp', '8443', '--bg', 'tcp://127.0.0.1:3089'])
+  assert.equal(classifyTcpServeStatus(exactStatus(), ORIGIN, 3089).kind, 'conflict')
+})
+
 test('an exact existing private TCP forward is a no-op', async () => {
   const script = scriptedRunner([commandResult(exactStatus())])
   const result = await ensureHeadscaleTcpServe({ binary: '/usr/local/bin/tailscale', externalOrigin: ORIGIN, run: script.run })
@@ -187,4 +195,3 @@ test('provider apply never issues reset, off, Funnel, or tailscaled restart argv
   assert.doesNotMatch(joined, /funnel/i)
   assert.doesNotMatch(joined, /tailscaled/)
 })
-

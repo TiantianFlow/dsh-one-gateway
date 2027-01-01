@@ -19,8 +19,9 @@
 
 ## 快速开始
 
-需要可用的本地 DSH Web profile，以及 Node.js 20+（通常由 DSH 提供）。只安装
-插件不会做任何事，直到你运行 setup。在此之前，什么都不会暴露出去。
+需要可用的本地 DSH Web profile。DSH 0.4.0-rc.1、rc.2 和 0.4.1-alpha.1 要求 Node.js
+`^24.22.3 || >=26.13.1`。单独运行网关只需 Node.js 20+。
+只安装插件、不运行 setup，不会对外开放任何入口。
 
 **安装**
 
@@ -31,14 +32,14 @@ dsh plugin --profile web add github:TiantianFlow/dsh-one-gateway
 **配置**
 
 ```sh
-dsh plugin --profile web exec dsh-gateway -- setup
+dsh plugin --profile web exec dsh-gateway setup
 ```
 
 setup 会打开菜单、预览计划，等你确认后才写入。它会拒绝公开或匿名的默认值。
 Tailscale.com 上的操作员会被引导到有身份的 Tailscale Serve。
 
 然后重启你已经在用的 DSH Web 进程，以允许名单中的主体打开配置的 HTTPS origin。
-3088 端口本身从局域网和入口网络都不可达。
+网关只监听本机回环地址。
 
 完整命令是 `dsh-one-gateway`；`dsh-gateway` 是较短的别名。Cloudflare Access、
 Headscale、本地目录安装，以及无人值守标志见
@@ -99,6 +100,13 @@ Serve 前面的系统生成网关凭证完成认证。
 
 ## 详细安装
 
+版本声明接受 DSH 0.0.x 至 0.4.x（含预发布版）。旧版仍需提供 Web 和托管子进程服务。
+自动登录依赖 Token 入口或旧版 Connection 登录链接，以及兼容的浏览器 Cookie 交换机制。
+
+如果其他服务已占用 3088，首次配置时用
+`dsh plugin --profile web exec dsh-gateway setup --listen-port 3089`。
+下文示例中的网关端口 3088 相应换成 3089，DSH 仍是 3080。不要将原始回环端口直接映射到公网。
+
 在终端里省略 `--provider` 会打开菜单——也就是[快速开始](#快速开始)里的那条
 命令。检测到本地可执行文件只是提示；当恰好检测到一个入口时，它会成为默认值
 ——不是配置校验。传入 `--provider` 可跳过菜单。非交互 setup 在恰好检测到一个
@@ -114,14 +122,14 @@ dsh plugin --profile web add -w /path/to/dsh-one-gateway
 Tailscale Serve：
 
 ```sh
-dsh plugin --profile web exec dsh-gateway -- setup --provider tailscale-serve
+dsh plugin --profile web exec dsh-gateway setup --provider tailscale-serve
 ```
 
 Cloudflare Access（你自己配置 Access；网关只在本地校验令牌）。你必须已经有
 一个只转发到 `127.0.0.1:3088` 的 Access 应用：
 
 ```sh
-dsh plugin --profile web exec dsh-gateway -- setup --provider cloudflare-access \
+dsh plugin --profile web exec dsh-gateway setup --provider cloudflare-access \
   --external-origin 'https://dsh.example.invalid' \
   --team-origin 'https://team.example.invalid' \
   --application-audience 'replace-with-access-application-audience' \
@@ -136,7 +144,7 @@ Headscale TCP Serve（私有可达性加上系统生成的网关凭证；证书�
 在 Tailscale.com 上，setup 不会把它当作同等权重的菜单项：
 
 ```sh
-dsh plugin --profile web exec dsh-gateway -- setup --provider headscale-tcp-serve \
+dsh plugin --profile web exec dsh-gateway setup --provider headscale-tcp-serve \
   --tls-cert /path/to/dsh-one-gateway/cert.pem \
   --tls-key /path/to/dsh-one-gateway/key.pem \
   --credential-store /path/to/dsh-one-gateway/credentials.json \
@@ -203,6 +211,12 @@ Access 仍附着在该隧道上；setup 会如实说明，并且仍然拒绝缺�
   吊销，尝试会被限速但不永久锁定。TCP Serve 不贡献身份：能连上节点不是授权。
   Tailscale Serve 和 Cloudflare Access 不能选择该模式。
 
+**DSH Web 登录。** DSH 0.4.0-rc.1 至 0.4.1-alpha.1 默认使用令牌认证。网关验证身份后，
+会自动为每个浏览器建立独立的 DSH 登录会话。启动令牌和 DSH Cookie 都留在宿主机上。
+允许名单中的用户拥有完整的 DSH Web 操作权限，不会获得 API 密钥或相互隔离的账号。
+退出 DSH 不会撤销网关访问权限。要收回权限，请将该主体移出允许名单或吊销其网关凭证，
+然后重启网关，断开已有会话。
+
 ## 安装之后
 
 ```sh
@@ -244,7 +258,7 @@ profile、或拥有本地 root 的进程。回环 TCP 无法证明是哪个本�
 | 现象 | 检查 |
 | --- | --- |
 | 网关一直未就绪 | `dsh-gateway doctor`；Tailscale Serve 冲突/Funnel；TCP Serve 冲突/Funnel；TLS 证书/私钥；Cloudflare JWKS；缺少允许名单 |
-| 预期用户 403 | 精确、区分大小写的主体（`login:` / `email:`）；重复身份头；POST/API/WebSocket 缺少 Origin |
+| 预期用户 403 | 检查主体（`login:` / `email:`）的大小写和重复身份头。写入、WebSocket 和 API 请求都要求 `Origin` 匹配。只有带唯一 `Sec-Fetch-Site: same-origin` 的 API GET/HEAD 请求可以省略它。 |
 | setup 拒绝写入 | 已有 `dsh-gateway` 或旧版 `dsh-tailscale-gateway` 条目；非列表 YAML；`--yes` 缺值 |
 | 配了 Access 仍 403 | 身份 token 缺失/过期；audience 错误；service token（无 `email`）；Access 未附着（探测可能报告 `unprotected`） |
 
@@ -271,7 +285,9 @@ profile、或拥有本地 root 的进程。回环 TCP 无法证明是哪个本�
 
 ## 配置
 
-只接受下面展示的字段。未知键是错误。不存在 `listenHost`、`listenPort`、
+可在 `enabled` 同级设置 `listenPort`（默认 3088，允许 1024–65535，排除 3080）。
+自动登录需要由 DSH 插件启动网关，单独启动的进程没有宿主控制通道。
+未知键是错误。不存在 `listenHost`、
 `upstream`、`headerName`、`jwksUrl`、`allowAnonymous`、`trustPrivateNetwork`、
 `public` 或 `funnel` 键。
 

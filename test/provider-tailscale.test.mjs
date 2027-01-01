@@ -42,6 +42,15 @@ function scriptedRunner(results) {
   }
 }
 
+test('custom listenPort is used for HTTPS Serve creation, verification and conflict detection', async () => {
+  const status = exactStatus()
+  status.Web[route.authority].Handlers['/'].Proxy = 'http://127.0.0.1:3089'
+  const script = scriptedRunner([commandResult({}), commandResult({}), commandResult(status)])
+  await ensureTailscaleServe({ binary: '/usr/local/bin/tailscale', externalOrigin: TAILSCALE_ORIGIN, listenPort: 3089, run: script.run })
+  assert.deepEqual(script.calls[1].argv, ['serve', '--https=8443', '--bg', 'http://127.0.0.1:3089'])
+  assert.equal(classifyServeStatus(exactStatus(), TAILSCALE_ORIGIN, 3089).kind, 'conflict')
+})
+
 test('an exact existing private route is a no-op', async () => {
   const script = scriptedRunner([commandResult(exactStatus())])
   const result = await ensureTailscaleServe({ binary: '/usr/local/bin/tailscale', externalOrigin: TAILSCALE_ORIGIN, run: script.run })
@@ -177,7 +186,7 @@ test('ensure startup closes the loopback sidecar when CLI management fails', asy
 
 test('the setup readiness endpoint is token-scoped, loopback-only, and never proxies a remote request', async () => {
   const token = 'A'.repeat(43)
-  const safe = assertSafeConfig(tailscaleConfig({ activationToken: token }))
+  const safe = assertSafeConfig(tailscaleConfig({ activationToken: token, listenPort: 3089 }))
   const auth = await createAuth(safe)
   let ready = false
   const server = createGatewayServer(safe, { isReady: () => ready, auth })
@@ -194,7 +203,8 @@ test('the setup readiness endpoint is token-scoped, loopback-only, and never pro
     })
     return result
   }
-  const localHeaders = ['Host', '127.0.0.1:3088']
+  const localHeaders = ['Host', '127.0.0.1:3089']
+  assert.equal(invoke(['Host', '127.0.0.1:3088']).statusCode, 404)
   const beforeEnsure = invoke(localHeaders)
   assert.equal(beforeEnsure.statusCode, 503)
   ready = true

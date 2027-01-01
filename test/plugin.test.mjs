@@ -5,7 +5,7 @@ import { HEADSCALE_ORIGIN, TAILSCALE_ORIGIN } from './helpers.mjs'
 
 test('DSH bundle entry remains inert while disabled', () => {
   assert.equal(name, 'dsh-one-gateway')
-  assert.deepEqual(inject, ['subprocess'])
+  assert.deepEqual(inject, ['subprocess', 'webServer'])
   assert.doesNotThrow(() => apply({}, { enabled: false }))
 })
 

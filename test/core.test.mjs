@@ -62,6 +62,31 @@ test('origin policy protects unsafe HTTP, APIs, WebSockets, and cross-site fetch
   }), safe, auth)).ok, false)
 })
 
+test('only same-origin HTTP GET and HEAD may omit Origin on API routes', async () => {
+  const safe = config()
+  const auth = authFor(safe)
+  const allowed = async (method, url, headers, websocket = false) => {
+    const context = request({ method, url, rawHeaders: rawHeaders(headers) })
+    return (await authorizeRequest(context, safe, auth, { websocket })).ok
+  }
+  const sameOrigin = { fetchSite: 'same-origin' }
+  for (const url of ['/api', '/api?query=1', '/api/settings?query=1']) {
+    for (const method of ['GET', 'HEAD']) {
+      assert.equal(await allowed(method, url, sameOrigin), true)
+      for (const fetchSite of [undefined, 'none', 'same-site', 'cross-site']) {
+        assert.equal(await allowed(method, url, { fetchSite }), false)
+      }
+    }
+    assert.equal(await allowed('GET', url, sameOrigin, true), false)
+    assert.equal(await allowed('POST', url, sameOrigin), false)
+    assert.equal(await allowed('OPTIONS', url, sameOrigin), false)
+    assert.equal(await allowed('GET', url, { ...sameOrigin, origin: 'https://other.invalid' }), false)
+    assert.equal(await allowed('GET', url, { ...sameOrigin, extra: ['Sec-Fetch-Site', 'same-origin'] }), false)
+    assert.equal(await allowed('GET', url, { ...sameOrigin, origin: TAILSCALE_ORIGIN, extra: ['Origin', TAILSCALE_ORIGIN] }), false)
+    assert.equal(await allowed('GET', url, { ...sameOrigin, login: null }), false)
+  }
+})
+
 test('proxy targets reject CONNECT, absolute forms, and origin escapes', () => {
   assert.equal(normalizedProxyPath('GET', '/a?b=c', TAILSCALE_ORIGIN), '/a?b=c')
   assert.equal(normalizedProxyPath('CONNECT', 'example.invalid:443', TAILSCALE_ORIGIN), undefined)

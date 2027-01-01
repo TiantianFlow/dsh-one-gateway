@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DSH One Gateway 私有网关",
+    "description": "通过 Tailscale、Cloudflare Access 或 Headscale 限制 DSH Web 访问。安装后默认不监听，运行 dsh-gateway setup 配置入口。允许名单中的用户拥有完整操作权限。停用网关不会删除已有转发规则。"
+  }
+}

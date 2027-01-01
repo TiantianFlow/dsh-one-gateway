@@ -5,6 +5,7 @@ import {
   ROUTE_ENSURE,
   ROUTE_VERIFY_ONLY,
 } from '../core/constants.mjs'
+import { parseListenPort } from '../core/config.mjs'
 import { httpsPortFromOrigin } from '../core/origin.mjs'
 import { runArgvCommand } from './command.mjs'
 import {
@@ -18,18 +19,23 @@ import {
 export const TCP_SERVE_TARGET = `${GATEWAY_HOST}:${GATEWAY_PORT}`
 export const TCP_SERVE_PROXY = `tcp://${TCP_SERVE_TARGET}`
 
-export function tcpServeRoute(externalOrigin) {
+function tcpTarget(listenPort) {
+  return `${GATEWAY_HOST}:${parseListenPort(listenPort)}`
+}
+
+export function tcpServeRoute(externalOrigin, listenPort) {
   const httpsPort = httpsPortFromOrigin(externalOrigin)
+  const target = tcpTarget(listenPort)
   return Object.freeze({
     tcpPort: httpsPort,
-    target: TCP_SERVE_TARGET,
-    proxy: TCP_SERVE_PROXY,
+    target,
+    proxy: `tcp://${target}`,
   })
 }
 
 /** Exact supported create argv. `--bg` is required so apply does not block. */
-export function tcpServeArgv(port) {
-  return Object.freeze(['serve', '--tcp', String(port), '--bg', TCP_SERVE_PROXY])
+export function tcpServeArgv(port, listenPort) {
+  return Object.freeze(['serve', '--tcp', String(port), '--bg', `tcp://${tcpTarget(listenPort)}`])
 }
 
 function webClaimsPort(web, port) {
@@ -38,13 +44,13 @@ function webClaimsPort(web, port) {
 
 /**
  * Classify only the TCP Serve route this gateway would own. Exact means one
- * TCP-forward entry to 127.0.0.1:3088 with no HTTPS/Web handler, extra option,
+ * TCP-forward entry to the loopback listener with no HTTPS/Web handler, extra option,
  * or Funnel/public state on that port. Unknown JSON shapes throw (inspection
  * error) and are never treated as absent.
  */
-export function classifyTcpServeStatus(status, externalOrigin) {
+export function classifyTcpServeStatus(status, externalOrigin, listenPort) {
   if (!isRecord(status)) throw new Error('Tailscale Serve status is not a JSON object')
-  const route = tcpServeRoute(externalOrigin)
+  const route = tcpServeRoute(externalOrigin, listenPort)
   const web = status.Web
   const tcp = status.TCP
   if (web !== undefined && !isRecord(web)) throw new Error('Tailscale Serve status has an invalid Web section')
@@ -119,7 +125,7 @@ export const headscaleTcpServeProvider = {
       ['serve', 'status', '--json'],
       'Serve status inspection',
     )
-    return classifyTcpServeStatus(parseServeStatusJson(result.stdout), config.externalOrigin)
+    return classifyTcpServeStatus(parseServeStatusJson(result.stdout), config.externalOrigin, config.listenPort)
   },
   plan(config, observed) {
     if (observed.kind === 'exact') {
@@ -140,7 +146,7 @@ export const headscaleTcpServeProvider = {
     return {
       kind: 'create',
       operations: Object.freeze([
-        { argv: tcpServeArgv(route.tcpPort) },
+        { argv: tcpServeArgv(route.tcpPort, config.listenPort) },
       ]),
       receipt: observed,
     }
@@ -167,8 +173,8 @@ export const headscaleTcpServeProvider = {
   },
 }
 
-export async function ensureHeadscaleTcpServe({ binary, externalOrigin, run = runArgvCommand }) {
-  const config = { externalOrigin, provider: { type: PROVIDER_HEADSCALE_TCP_SERVE, routeManagement: ROUTE_ENSURE } }
+export async function ensureHeadscaleTcpServe({ binary, externalOrigin, listenPort, run = runArgvCommand }) {
+  const config = { externalOrigin, listenPort: parseListenPort(listenPort), provider: { type: PROVIDER_HEADSCALE_TCP_SERVE, routeManagement: ROUTE_ENSURE } }
   const runtime = { tailscaleBinary: binary, run }
   const observed = await headscaleTcpServeProvider.inspect(config, runtime)
   const planned = headscaleTcpServeProvider.plan(config, observed)

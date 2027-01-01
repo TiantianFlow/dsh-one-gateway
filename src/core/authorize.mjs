@@ -1,4 +1,5 @@
 import { LOGIN_PATH, READINESS_PATH } from './constants.mjs'
+import { exactlyOneRawHeader } from './headers.mjs'
 import {
   isAllowedFetchSite,
   isApiPath,
@@ -15,8 +16,9 @@ function deny(reasonCode) {
 
 /**
  * Gate every proxy operation. Static navigation/assets may omit Origin, but
- * unsafe operations, all /api paths, and WebSocket handshakes must provide the
- * exact external origin. Auth evidence is evaluated only after protocol checks.
+ * unsafe operations and WebSocket handshakes must provide the exact external
+ * origin. Browsers may omit Origin on same-origin API reads only when Fetch
+ * Metadata confirms the source. A supplied Origin must always match.
  */
 export async function authorizeRequest(context, config, auth, { websocket = false } = {}) {
   try {
@@ -31,7 +33,9 @@ export async function authorizeRequest(context, config, auth, { websocket = fals
     ) {
       return deny('reserved_path')
     }
-    const requireOrigin = websocket || isUnsafeMethod(context.method) || isApiPath(path)
+    const sameOriginRead = (context.method === 'GET' || context.method === 'HEAD') &&
+      exactlyOneRawHeader(context.rawHeaders, 'sec-fetch-site') === 'same-origin'
+    const requireOrigin = websocket || isUnsafeMethod(context.method) || (isApiPath(path) && !sameOriginRead)
     if (!isExpectedOrigin(context.rawHeaders, config.externalOrigin, requireOrigin)) return deny('origin_mismatch')
     const result = await auth.authenticate(context)
     if (!result || result.ok !== true || !result.principal?.id) return deny(result?.reasonCode ?? 'auth_denied')

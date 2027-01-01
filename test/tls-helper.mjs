@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 function openssl(args, options = {}) {
   return execFileSync('openssl', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...options })
@@ -28,16 +28,38 @@ export function writeFakeTls(options = {}) {
     ...(ip ? [`IP:${ip}`] : []),
   ]
   const args = [
-    'req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-nodes',
+    'req', '-newkey', 'rsa:2048', '-sha256', '-nodes',
     '-keyout', keyPath,
-    '-out', certPath,
     '-subj', `/CN=${hostname}`,
     '-addext', `subjectAltName=${names.join(',')}`,
   ]
-  if (notBefore) args.push('-not_before', notBefore)
-  if (notAfter) args.push('-not_after', notAfter)
-  else args.push('-days', String(days))
-  openssl(args)
+  if (notBefore || notAfter) {
+    // OpenSSL 3.0 supports explicit validity dates on ca, but not req -x509.
+    const cwd = mkdtempSync(join(directory, 'ca-'))
+    openssl([...args, '-new', '-out', join(cwd, 'request.pem')])
+    writeFileSync(join(cwd, 'index.txt'), '')
+    writeFileSync(join(cwd, 'serial'), '01\n')
+    writeFileSync(join(cwd, 'openssl.cnf'), `[ca]
+default_ca = test
+[test]
+database = index.txt
+serial = serial
+new_certs_dir = .
+default_md = sha256
+copy_extensions = copy
+policy = subject
+[subject]
+commonName = supplied
+`)
+    openssl([
+      'ca', '-selfsign', '-batch', '-notext', '-config', 'openssl.cnf',
+      '-keyfile', resolve(keyPath), '-in', 'request.pem', '-out', resolve(certPath),
+      ...(notBefore ? ['-startdate', notBefore] : []),
+      ...(notAfter ? ['-enddate', notAfter] : ['-days', String(days)]),
+    ], { cwd })
+  } else {
+    openssl([...args, '-x509', '-out', certPath, '-days', String(days)])
+  }
   chmodSync(keyPath, keyMode)
   chmodSync(certPath, 0o644)
   return { directory, keyPath, certPath, hostname }

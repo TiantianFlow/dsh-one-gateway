@@ -1,11 +1,27 @@
 import assert from 'node:assert/strict'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { PassThrough, Writable } from 'node:stream'
-import { main, parseArgs, usage } from '../src/setup/cli.mjs'
+import { main, parseArgs, resolveDshHome, usage } from '../src/setup/cli.mjs'
 import { APPLICATION_AUDIENCE, TEAM_ORIGIN } from './helpers.mjs'
+
+test('DSH home matches the launcher for blank, tilde and relative overrides', () => {
+  const home = resolve('example home')
+  for (const value of [undefined, '', '  ']) assert.equal(resolveDshHome(value, home), join(home, '.dsh'))
+  assert.equal(resolveDshHome('~', home), home)
+  for (const value of ['~/custom', '~\\custom']) assert.equal(resolveDshHome(value, home), join(home, 'custom'))
+  assert.equal(resolveDshHome('relative', home), resolve('relative'))
+})
+
+test('DSH plugin exec accepts a forwarded leading separator without relaxing flag checks', () => {
+  const args = ['setup', '--provider', 'tailscale-serve', '--print', '--profile', 'custom.yml']
+  assert.deepEqual(parseArgs(['--', ...args]), parseArgs(args))
+  assert.equal(parseArgs(['--', 'setup', '-h']).help, true)
+  assert.throws(() => parseArgs(['--', 'setup', '--print', '--yes']), /cannot be used together/)
+  assert.throws(() => parseArgs(['setup', '--', '--yes']), /unknown option/)
+})
 
 function collectIo({ denyStdin = false } = {}) {
   let stdout = ''
@@ -111,6 +127,31 @@ function cloudflareArgs(overrides = {}) {
   if (values.trustedPrincipal) args.push('--trusted-principal', values.trustedPrincipal)
   return args
 }
+
+test('--listen-port validates decimal ports and previews the selected target for all providers', async () => {
+  for (const value of ['0', '1023', '3080', '65536', '3e4', '0xC11', '3089.5', '3089foo']) {
+    assert.throws(() => parseArgs(['setup', '--listen-port', value]), /listenPort|listen-port/)
+  }
+  for (const [provider, flags] of [
+    ['tailscale-serve', []],
+    ['headscale-tcp-serve', ['--tls-cert', '/test/cert', '--tls-key', '/test/key', '--credential-store', '/test/store']],
+    ['cloudflare-access', ['--team-origin', TEAM_ORIGIN, '--application-audience', APPLICATION_AUDIENCE,
+      '--external-origin', 'https://dsh.example.invalid', '--trusted-principal', 'operator@example.invalid']],
+  ]) {
+    const io = collectIo({ denyStdin: true })
+    const result = await main(['setup', '--print', '--listen-port', '3089', '--provider', provider, ...flags], io, {
+      detect: () => [],
+      tailscaleJson: ([command]) => command !== 'status' ? {} : provider === 'tailscale-serve' ? tailscaleStatus() : headscaleStatus(),
+      fetchJwks: async () => ({}),
+      probeAccess: async () => ({ kind: 'uncertain', reason: 'test' }),
+      writeProfile: () => assert.fail('must not write'),
+    })
+    assert.equal(result.plan.config.listenPort, 3089)
+    assert.match(result.entry, /^        listenPort: 3089$/m)
+    assert.match(io.read().stdout, /127\.0\.0\.1:3089/)
+    assert.doesNotMatch(io.read().stdout, /127\.0\.0\.1:3088/)
+  }
+})
 
 test('--print makes no changes and emits no secret material', async () => {
   const io = collectIo()

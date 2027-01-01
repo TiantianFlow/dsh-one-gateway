@@ -26,12 +26,15 @@ export function upstreamOptions(path, method, headers) {
   }
 }
 
-export function proxyHttp(request, response, { path, extraStripNames = [], externalOrigin, writeDenied }) {
+export function proxyHttp(request, response, { path, extraStripNames = [], externalOrigin, writeDenied, session }) {
   if (hasOversizeContentLength(request.headers)) return writeDenied(response, 413, 'Payload Too Large')
 
+  const outgoing = rewriteUpstreamHeaders(request.headers, { extraStripNames })
+  if (session) outgoing.cookie = session.cookie
   const upstream = upstreamRequest(
-    upstreamOptions(path, request.method, rewriteUpstreamHeaders(request.headers, { extraStripNames })),
+    upstreamOptions(path, request.method, outgoing),
     upstreamResponse => {
+      if (upstreamResponse.statusCode === 401) session?.invalidate?.()
       const headers = rewriteDownstreamHeaders(upstreamResponse.headers, externalOrigin)
       response.writeHead(upstreamResponse.statusCode ?? 502, headers)
       upstreamResponse.pipe(response)
