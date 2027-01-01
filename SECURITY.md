@@ -43,7 +43,7 @@ Private network membership is never an authorization decision.
 ## Operator-supplied TLS (Headscale TCP Serve)
 
 TCP Serve is raw L4 pass-through. The gateway terminates TLS on loopback
-`127.0.0.1:3088` with an operator-supplied certificate and private key.
+`127.0.0.1` (port 3088 by default) with an operator-supplied certificate and private key.
 Startup fails closed if the key permissions are too broad, the key does not
 match the certificate, the certificate is expired or not yet valid, or the
 SAN does not cover `externalOrigin`. This pass does not generate a CA or

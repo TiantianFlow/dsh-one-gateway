@@ -17,9 +17,9 @@ enough to get in.
 
 ## Getting started
 
-You need a working local DSH Web profile and Node.js 20+ (normally supplied by
-DSH). Installing the plugin does nothing until you run setup. Nothing is
-exposed.
+You need a working local DSH Web profile. DSH 0.4.0-rc.1, rc.2 and 0.4.1-alpha.1 require
+Node.js `^24.22.3 || >=26.13.1`. The standalone gateway needs only Node.js 20+.
+Installing the plugin exposes nothing until you run setup.
 
 **Install**
 
@@ -30,7 +30,7 @@ dsh plugin --profile web add github:TiantianFlow/dsh-one-gateway
 **Set up**
 
 ```sh
-dsh plugin --profile web exec dsh-gateway -- setup
+dsh plugin --profile web exec dsh-gateway setup
 ```
 
 Setup opens a menu, previews a plan, and waits for you to confirm. It refuses
@@ -38,8 +38,7 @@ public or anonymous defaults. Operators on Tailscale.com are steered to
 identity-aware Tailscale Serve.
 
 Then restart the DSH Web process you already own, and open the configured HTTPS
-origin as an allowlisted principal. Port 3088 itself remains unreachable from
-the LAN and from the provider network.
+origin as an allowlisted principal. The gateway binds only to loopback.
 
 The full command is `dsh-one-gateway`; `dsh-gateway` is a shorter alias.
 Cloudflare Access, Headscale, local checkouts, and unattended flags are in
@@ -114,6 +113,14 @@ leaves loopback.
 
 ## Setup in detail
 
+The manifest permits DSH 0.0.x–0.4.x, including prereleases. Older hosts still need
+the Web and managed subprocess services. Automatic login requires the Token entry URL
+or the legacy Connection login URL and a compatible browser cookie exchange.
+
+If another service already uses 3088, run `dsh plugin --profile web exec dsh-gateway setup --listen-port 3089`
+on initial setup. Replace 3088 in the examples below with 3089, leaving DSH on 3080.
+Do not publish the raw loopback listener.
+
 In a terminal, omit `--provider` to choose from a menu — that is the command
 in [Getting started](#getting-started). Detection of a local executable is a
 hint and, when exactly one provider is found, a default — not a configuration
@@ -131,7 +138,7 @@ dsh plugin --profile web add -w /path/to/dsh-one-gateway
 Tailscale Serve:
 
 ```sh
-dsh plugin --profile web exec dsh-gateway -- setup --provider tailscale-serve
+dsh plugin --profile web exec dsh-gateway setup --provider tailscale-serve
 ```
 
 Cloudflare Access (you configure Access yourself; the gateway only verifies
@@ -139,7 +146,7 @@ the token locally). You must already have an Access application forwarding
 only to `127.0.0.1:3088`:
 
 ```sh
-dsh plugin --profile web exec dsh-gateway -- setup --provider cloudflare-access \
+dsh plugin --profile web exec dsh-gateway setup --provider cloudflare-access \
   --external-origin 'https://dsh.example.invalid' \
   --team-origin 'https://team.example.invalid' \
   --application-audience 'replace-with-access-application-audience' \
@@ -156,7 +163,7 @@ credential; you supply the certificate). Setup on Tailscale.com will not
 offer this as an equal menu choice:
 
 ```sh
-dsh plugin --profile web exec dsh-gateway -- setup --provider headscale-tcp-serve \
+dsh plugin --profile web exec dsh-gateway setup --provider headscale-tcp-serve \
   --tls-cert /path/to/dsh-one-gateway/cert.pem \
   --tls-key /path/to/dsh-one-gateway/key.pem \
   --credential-store /path/to/dsh-one-gateway/credentials.json \
@@ -238,6 +245,14 @@ fixed provider; you cannot mix them.
   node is not authorization. Tailscale Serve and Cloudflare Access cannot
   select this mode.
 
+**DSH Web login.** With the default token authentication in DSH 0.4.0-rc.1
+through 0.4.1-alpha.1, the gateway automatically signs each browser in separately after
+gateway authentication. The launch token and DSH cookies stay on the host.
+Allowlisted users get full control of DSH Web, not an API key or an isolated
+account. Signing out of DSH does not revoke gateway access. To cut off access,
+remove the principal from the allowlist or revoke its gateway credential,
+then restart the gateway to close existing sessions.
+
 ## After setup
 
 ```sh
@@ -286,7 +301,7 @@ get it working”.
 | Symptom | What to check |
 | --- | --- |
 | Gateway never becomes ready | `dsh-gateway doctor`; Tailscale Serve conflict/Funnel; TCP Serve conflict/Funnel; TLS cert/key; Cloudflare JWKS fetch; missing allowlist |
-| 403 for an expected user | Exact, case-sensitive principal (`login:` / `email:`); duplicate identity headers; missing Origin on POST/API/WebSocket |
+| 403 for an expected user | Check the exact, case-sensitive principal (`login:` / `email:`) and duplicate identity headers. Writes, WebSockets and API requests require a matching `Origin`. Only API GET/HEAD requests with a single `Sec-Fetch-Site: same-origin` may omit it. |
 | Setup refuses to write | Existing `dsh-gateway` or legacy `dsh-tailscale-gateway` entry; non-list YAML; missing `--yes` values |
 | Cloudflare still 403 with Access | Identity token missing/expired; wrong audience; service token (no `email`); Access not attached (probe may report `unprotected`) |
 
@@ -319,8 +334,9 @@ once. Setup detects a legacy profile entry and refuses to append another.
 
 ## Configuration
 
-Only the exact fields shown below are accepted. Unknown keys are errors. There
-are no `listenHost`, `listenPort`, `upstream`, `headerName`, `jwksUrl`,
+Optional `listenPort` beside `enabled` defaults to 3088 (1024–65535 except 3080).
+Automatic login requires the DSH plugin; a standalone process has no Host control pipe.
+Unknown keys are errors. There are no `listenHost`, `upstream`, `headerName`, `jwksUrl`,
 `allowAnonymous`, `trustPrivateNetwork`, `public`, or `funnel` keys.
 
 Tailscale — `trusted-header` means Serve injects the login; `routeManagement:

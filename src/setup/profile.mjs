@@ -2,6 +2,7 @@ import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import {
   BASELINE_INSTANCE_ID,
+  GATEWAY_PORT,
   LEGACY_PACKAGE_NAME,
   LEGACY_USER_INSTANCE_ID,
   PACKAGE_NAME,
@@ -48,6 +49,7 @@ function userAuth(auth) {
 export function renderProfileEntry(config) {
   const user = {
     enabled: true,
+    listenPort: config.listenPort,
     externalOrigin: config.externalOrigin,
     provider: userProvider(config.provider),
     auth: userAuth(config.auth),
@@ -64,6 +66,7 @@ export function renderProfileEntry(config) {
     `      name: ${PACKAGE_NAME}`,
     '      config:',
     '        enabled: true',
+    ...(safe.listenPort === GATEWAY_PORT ? [] : [`        listenPort: ${safe.listenPort}`]),
     `        externalOrigin: ${yamlQuote(safe.externalOrigin)}`,
     '        provider:',
     `          type: ${safe.provider.type}`,

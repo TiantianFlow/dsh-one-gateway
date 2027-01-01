@@ -40,7 +40,7 @@ function createInFlightGuard() {
   }
 }
 
-export function createGatewayServer(config, { isReady = () => false, auth, tls } = {}) {
+export function createGatewayServer(config, { isReady = () => false, auth, tls, sessions } = {}) {
   if (!auth) throw new Error('dsh-one-gateway: createGatewayServer requires an auth module')
   const inFlight = createInFlightGuard()
   const requestListener = (request, response) => {
@@ -54,9 +54,14 @@ export function createGatewayServer(config, { isReady = () => false, auth, tls }
     const context = requestContext(request)
     Promise.resolve(auth.handleReservedRequest(context, request, response)).then(handled => {
       if (handled?.handled === true) return
-      return authorizeRequest(context, config, auth).then(verdict => {
+      return authorizeRequest(context, config, auth).then(async verdict => {
         if (!verdict.ok) return writeDenied(response, 403, 'Forbidden')
+        let session
+        try { session = await sessions?.(request.headers, verdict.principal.id, response) }
+        catch { return writeDenied(response, 503, 'DSH login unavailable') }
+        if (response.destroyed) return
         return proxyHttp(request, response, {
+          session,
           path: verdict.path,
           extraStripNames: verdict.consumedHeaders,
           externalOrigin: config.externalOrigin,
@@ -77,12 +82,15 @@ export function createGatewayServer(config, { isReady = () => false, auth, tls }
     }
     socket.once('close', () => inFlight.release())
     const context = requestContext(request)
-    authorizeRequest(context, config, auth, { websocket: true }).then(verdict => {
+    authorizeRequest(context, config, auth, { websocket: true }).then(async verdict => {
       if (!verdict.ok || request.method !== 'GET' || String(request.headers.upgrade).toLowerCase() !== 'websocket') {
         writeUpgradeDenied(socket, 403, 'Forbidden')
         return
       }
-      proxyWebSocket(request, socket, head, { path: verdict.path, externalOrigin: config.externalOrigin })
+      let session
+      try { session = await sessions?.(request.headers, verdict.principal.id) }
+      catch { return writeUpgradeDenied(socket, 503, 'DSH login unavailable') }
+      if (!socket.destroyed) proxyWebSocket(request, socket, head, { path: verdict.path, externalOrigin: config.externalOrigin, session })
     }).catch(() => writeUpgradeDenied(socket, 403, 'Forbidden'))
   })
   server.on('connect', (_request, socket) => writeUpgradeDenied(socket, 405, 'Method Not Allowed'))
@@ -96,6 +104,7 @@ async function closeServer(server) {
 
 export async function start(config, {
   auth,
+  sessions,
   runtime = {},
   createGateway = createGatewayServer,
   logger = console,
@@ -119,13 +128,14 @@ export async function start(config, {
   }
 
   let ready = false
-  const server = createGateway(config, { isReady: () => ready, auth: resolvedAuth, tls })
+  const port = config.listenPort ?? GATEWAY_PORT
+  const server = createGateway(config, { isReady: () => ready, auth: resolvedAuth, tls, sessions })
   await new Promise((resolve, reject) => {
     server.once('error', reject)
-    server.listen(GATEWAY_PORT, GATEWAY_HOST, resolve)
+    server.listen(port, GATEWAY_HOST, resolve)
   })
   const scheme = tls ? 'https' : 'http'
-  logger.log(`[${PACKAGE_NAME}] bound only on ${scheme}://${GATEWAY_HOST}:${GATEWAY_PORT}`)
+  logger.log(`[${PACKAGE_NAME}] bound only on ${scheme}://${GATEWAY_HOST}:${port}`)
 
   try {
     const observed = await inspectProvider(config, runtime)

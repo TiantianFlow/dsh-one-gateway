@@ -1,11 +1,11 @@
 import {
   GATEWAY_HOST,
-  GATEWAY_PORT,
   PROVIDER_TAILSCALE,
   ROUTE_ENSURE,
   ROUTE_VERIFY_ONLY,
   TAILSCALE_PROFILE_ID,
 } from '../core/constants.mjs'
+import { parseListenPort } from '../core/config.mjs'
 import { httpsPortFromOrigin } from '../core/origin.mjs'
 import { runArgvCommand } from './command.mjs'
 import {
@@ -16,13 +16,13 @@ import {
   statusAuthorityPort,
 } from './tailscale-status.mjs'
 
-export function tailscaleServeRoute(externalOrigin) {
+export function tailscaleServeRoute(externalOrigin, listenPort) {
   const url = new URL(externalOrigin)
   const httpsPort = httpsPortFromOrigin(externalOrigin)
   return Object.freeze({
     httpsPort,
     authority: `${url.hostname}:${httpsPort}`,
-    proxy: `http://${GATEWAY_HOST}:${GATEWAY_PORT}`,
+    proxy: `http://${GATEWAY_HOST}:${parseListenPort(listenPort)}`,
   })
 }
 
@@ -31,9 +31,9 @@ export function tailscaleServeRoute(externalOrigin) {
  * it is the one root handler on the canonical authority and its TCP listener
  * has the standard private-HTTPS shape. Any ambiguity is a conflict.
  */
-export function classifyServeStatus(status, externalOrigin) {
+export function classifyServeStatus(status, externalOrigin, listenPort) {
   if (!isRecord(status)) throw new Error('Tailscale Serve status is not a JSON object')
-  const route = tailscaleServeRoute(externalOrigin)
+  const route = tailscaleServeRoute(externalOrigin, listenPort)
   const web = status.Web
   const tcp = status.TCP
   if (web !== undefined && !isRecord(web)) throw new Error('Tailscale Serve status has an invalid Web section')
@@ -88,7 +88,7 @@ export const tailscaleServeProvider = {
       ['serve', 'status', '--json'],
       'Serve status inspection',
     )
-    return classifyServeStatus(parseServeStatusJson(result.stdout), config.externalOrigin)
+    return classifyServeStatus(parseServeStatusJson(result.stdout), config.externalOrigin, config.listenPort)
   },
   plan(config, observed) {
     if (observed.kind === 'exact') {
@@ -136,9 +136,9 @@ export const tailscaleServeProvider = {
   },
 }
 
-export async function ensureTailscaleServe({ binary, publicOrigin, externalOrigin, run = runArgvCommand }) {
+export async function ensureTailscaleServe({ binary, publicOrigin, externalOrigin, listenPort, run = runArgvCommand }) {
   const origin = externalOrigin ?? publicOrigin
-  const config = { externalOrigin: origin, provider: { type: PROVIDER_TAILSCALE, routeManagement: ROUTE_ENSURE } }
+  const config = { externalOrigin: origin, listenPort: parseListenPort(listenPort), provider: { type: PROVIDER_TAILSCALE, routeManagement: ROUTE_ENSURE } }
   const runtime = { tailscaleBinary: binary, run }
   const observed = await tailscaleServeProvider.inspect(config, runtime)
   const planned = tailscaleServeProvider.plan(config, observed)

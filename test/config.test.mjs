@@ -30,6 +30,19 @@ test('enabled Tailscale configuration pins loopback endpoints and rejects overri
   assert.throws(() => assertSafeConfig(tailscaleConfig({ extra: true })), /unsupported configuration key/)
 })
 
+test('listenPort permits only non-privileged integer ports distinct from the fixed upstream', () => {
+  for (const listenPort of [1024, 3089, 65535]) {
+    const config = assertSafeConfig(tailscaleConfig({ listenPort }))
+    assert.equal(config.listenPort, listenPort)
+    assert.equal(config.listenHost, '127.0.0.1')
+    assert.equal(config.upstream.port, 3080)
+  }
+  for (const listenPort of [0, -1, 1023, 3080, 65536, 3089.5, '3089', null, false, NaN, Infinity]) {
+    assert.throws(() => assertSafeConfig(tailscaleConfig({ listenPort })), /listenPort/)
+  }
+  assert.throws(() => assertSafeConfig(tailscaleConfig({ listenPorts: 3089 })), /unsupported configuration key/)
+})
+
 test('empty, duplicate, invalid, and wrong-namespace principal allowlists fail', () => {
   assert.throws(() => assertSafeConfig(tailscaleConfig({ auth: { mode: 'trusted-header', trustedPrincipals: [] } })), /at least one/)
   assert.throws(() => assertSafeConfig(tailscaleConfig({

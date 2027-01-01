@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DSH One Gateway",
+    "description": "Restrict DSH Web access through Tailscale, Cloudflare Access or Headscale. No listener starts until you configure an entry with dsh-gateway setup. Allowlisted users have full control. Disabling the gateway does not remove existing forwarding rules."
+  }
+}

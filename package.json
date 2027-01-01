@@ -6,7 +6,12 @@
   "author": "TiantianFlow",
   "type": "module",
   "main": "src/plugin.mjs",
-  "exports": "./src/plugin.mjs",
+  "exports": {
+    ".": "./src/plugin.mjs",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
   "bin": {
     "dsh-one-gateway": "./bin/dsh-one-gateway.mjs",
     "dsh-gateway": "./bin/dsh-one-gateway.mjs"
@@ -15,6 +20,8 @@
     "bin",
     "src",
     "examples",
+    "locale",
+    "icon.svg",
     "cordis.patch.yml",
     "README.md",
     "README.zh-CN.md",
@@ -27,7 +34,8 @@
     "check": "node --check src/plugin.mjs && node --check src/sidecar.mjs && node --check src/core/server.mjs && node --check src/core/config.mjs && node --check src/core/tls.mjs && node --check src/providers/headscale-tcp-serve.mjs && node --check bin/dsh-one-gateway.mjs"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=20.0.0",
+    "dsh": ">=0.0.0-0 <0.5.0-0"
   },
   "packageManager": "pnpm@9.15.0",
   "dependencies": {

@@ -39,7 +39,7 @@ export function isUnsafeMethod(method = 'GET') {
 }
 
 export function isApiPath(path) {
-  return path === '/api' || path.startsWith('/api/')
+  return path === '/api' || path.startsWith('/api?') || path.startsWith('/api/')
 }
 
 /** Reject proxy-form, CONNECT, malformed, and cross-origin request targets. */

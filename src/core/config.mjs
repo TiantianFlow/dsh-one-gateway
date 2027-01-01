@@ -19,9 +19,9 @@ import {
 } from './constants.mjs'
 import { httpsPortFromOrigin } from './origin.mjs'
 
-const ENABLED_KEYS = new Set(['enabled', 'externalOrigin', 'provider', 'auth', 'activationToken', 'tls'])
+const ENABLED_KEYS = new Set(['enabled', 'listenPort', 'externalOrigin', 'provider', 'auth', 'activationToken', 'tls'])
 const FORBIDDEN_KEYS = new Set([
-  'listenHost', 'listenPort', 'upstream', 'headerName', 'jwksUrl',
+  'listenHost', 'upstream', 'headerName', 'jwksUrl',
   'allowAnonymous', 'trustPrivateNetwork', 'public', 'funnel', 'publicOrigin',
   'trustedLogins', 'tailscaleServe',
 ])
@@ -48,6 +48,13 @@ function rejectUnknownKeys(object, allowed, label) {
   for (const key of Object.keys(object)) {
     if (!allowed.has(key)) throw new Error(`dsh-one-gateway: unsupported ${label} key: ${key}`)
   }
+}
+
+export function parseListenPort(value = GATEWAY_PORT) {
+  if (!Number.isInteger(value) || value < 1024 || value > 65535 || value === UPSTREAM_PORT) {
+    throw new Error(`dsh-one-gateway: listenPort must be an integer from 1024 to 65535 excluding upstream port ${UPSTREAM_PORT}`)
+  }
+  return value
 }
 
 /** An opaque setup-only proof used solely by the loopback readiness endpoint. */
@@ -248,7 +255,7 @@ function parseAuth(auth, expectedMode, expectedNamespace) {
 
 /**
  * The only public configuration accepted by an enabled instance. Fixed
- * listener/upstream values prevent a profile typo from widening its ingress.
+ * listener address and upstream prevent a profile typo from widening its ingress.
  */
 export function assertSafeConfig(input) {
   const config = structuredClone(input ?? {})
@@ -278,7 +285,7 @@ export function assertSafeConfig(input) {
     auth,
     identity: Object.freeze({ ...compatibility }),
     listenHost: GATEWAY_HOST,
-    listenPort: GATEWAY_PORT,
+    listenPort: parseListenPort(config.listenPort),
     upstream: Object.freeze({ host: UPSTREAM_HOST, port: UPSTREAM_PORT }),
     httpsPort: httpsPortFromOrigin(externalOrigin),
     ...(tls === undefined ? {} : { tls }),

@@ -1,6 +1,7 @@
 import { start } from './core/server.mjs'
 import { assertSafeConfig } from './core/config.mjs'
 import { PACKAGE_NAME } from './core/constants.mjs'
+import { createSessions, tokenSource } from './core/dsh-session.mjs'
 
 function loadConfig() {
   const encoded = process.env.DSH_GATEWAY_CONFIG
@@ -19,6 +20,7 @@ function loadConfig() {
 export async function startSidecar() {
   const config = loadConfig()
   return start(config, {
+    sessions: process.env.DSH_SUBPROCESS_CONTROL ? createSessions(tokenSource()) : undefined,
     runtime: {
       tailscaleBinary: process.env.DSH_GATEWAY_TAILSCALE_BINARY,
     },

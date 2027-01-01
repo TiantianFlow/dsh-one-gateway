@@ -22,7 +22,7 @@ const REMOTE_EVIDENCE_HEADERS = [
 
 export function requestPathname(request) {
   try {
-    return new URL(request.url, `http://${GATEWAY_HOST}:${GATEWAY_PORT}`).pathname
+    return new URL(request.url, `http://${GATEWAY_HOST}`).pathname
   } catch {
     return undefined
   }
@@ -37,7 +37,7 @@ export function isLocalReadinessRequest(request, config) {
   for (const header of REMOTE_EVIDENCE_HEADERS) {
     if (rawHeaderExists(request.rawHeaders, header)) return false
   }
-  if (exactlyOneRawHeader(request.rawHeaders, 'host') !== `${GATEWAY_HOST}:${GATEWAY_PORT}`) return false
+  if (exactlyOneRawHeader(request.rawHeaders, 'host') !== `${GATEWAY_HOST}:${config.listenPort ?? GATEWAY_PORT}`) return false
   return sameToken(request.url, readinessRequestTarget(config.activationToken))
 }
 

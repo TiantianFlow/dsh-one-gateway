@@ -1,9 +1,10 @@
 import { spawnSync } from 'node:child_process'
 import { unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import process from 'node:process'
-import { PROVIDER_CLOUDFLARE, PROVIDER_HEADSCALE_TCP_SERVE, PROVIDER_TAILSCALE } from '../core/constants.mjs'
+import { GATEWAY_HOST, GATEWAY_PORT, PROVIDER_CLOUDFLARE, PROVIDER_HEADSCALE_TCP_SERVE, PROVIDER_TAILSCALE, UPSTREAM_PORT } from '../core/constants.mjs'
+import { parseListenPort } from '../core/config.mjs'
 import { fetchJwksDocument } from '../auth/jwks.mjs'
 import {
   issueCredential,
@@ -24,13 +25,21 @@ import { createCloudflarePlan, createHeadscaleTcpPlan, createTailscalePlan, desc
 import { renderProfileEntry, writeInitialProfileEntry } from './profile.mjs'
 import { ask, askRequired, chooseProvider, confirmWeakerAuth, confirmWrite, isInteractive } from './prompts.mjs'
 
-export const DEFAULT_DSH_HOME = process.env.DSH_HOME || join(homedir(), '.dsh')
+// Match @deepseek-ai/dsh-home-paths without requiring DSH in sidecar installs.
+export function resolveDshHome(value, home = homedir()) {
+  if (!value?.trim()) return join(home, '.dsh')
+  if (value === '~') return home
+  if (value.startsWith('~/') || value.startsWith('~\\')) return join(home, value.slice(2))
+  return resolve(value)
+}
+
+export const DEFAULT_DSH_HOME = resolveDshHome(process.env.DSH_HOME)
 export const DEFAULT_PROFILE = join(DEFAULT_DSH_HOME, 'profiles', 'web', 'cordis.patch.yml')
 
 export function usage() {
   return `Usage:
   dsh-one-gateway setup [--provider tailscale-serve|cloudflare-access|headscale-tcp-serve] [--yes] [--print] [--profile PATH]
-                    [--trusted-principal PRINCIPAL] [--external-origin URL]
+                    [--trusted-principal PRINCIPAL] [--external-origin URL] [--listen-port PORT]
                     [--team-origin URL] [--application-audience AUD]
                     [--tls-cert PATH] [--tls-key PATH] [--credential-store PATH]
   dsh-one-gateway doctor [--profile PATH]
@@ -40,6 +49,7 @@ export function usage() {
 
 Private, zero-trust dsh-one-gateway onboarding. Setup previews a plan, refuses
 public/anonymous defaults, and writes a profile entry only after confirmation.
+--listen-port sets only the ${GATEWAY_HOST} listener (default ${GATEWAY_PORT}; 1024-65535 except ${UPSTREAM_PORT}).
 Omitting --provider in a TTY opens a menu. Operators on Tailscale.com are
 steered to identity-aware Tailscale Serve; Headscale TCP Serve (credential-only)
 is offered when the live node is on Headscale, or when --provider
@@ -50,17 +60,21 @@ setup still requires --provider when zero or multiple providers are detected.
 
 export function parseArgs(args, { defaultProfile = DEFAULT_PROFILE } = {}) {
   const options = { profile: defaultProfile, _: [] }
-  for (let index = 0; index < args.length; index += 1) {
+  // pnpm exec may forward the separator in `dsh plugin ... exec dsh-gateway -- setup`.
+  for (let index = args[0] === '--' ? 1 : 0; index < args.length; index += 1) {
     const argument = args[index]
+    if (argument === '-h' || argument === '--help') {
+      options.help = true
+      continue
+    }
     if (!argument.startsWith('--')) {
       options._.push(argument)
       continue
     }
     if (argument === '--yes') options.yes = true
     else if (argument === '--print') options.print = true
-    else if (argument === '--help' || argument === '-h') options.help = true
     else if ([
-      '--profile', '--provider', '--trusted-principal', '--trusted-login',
+      '--profile', '--provider', '--trusted-principal', '--trusted-login', '--listen-port',
       '--external-origin', '--team-origin', '--application-audience',
       '--store', '--name', '--credential-output',
       '--tls-cert', '--tls-key', '--credential-store',
@@ -68,7 +82,10 @@ export function parseArgs(args, { defaultProfile = DEFAULT_PROFILE } = {}) {
       const value = args[++index]
       if (!value || value.startsWith('--')) throw new Error(`${argument} requires a value`)
       const key = argument.slice(2).replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())
-      options[key] = value
+      if (argument === '--listen-port') {
+        if (!/^[0-9]+$/.test(value)) throw new Error('--listen-port requires a decimal port number')
+        options.listenPort = parseListenPort(Number(value))
+      } else options[key] = value
     } else throw new Error(`unknown option: ${argument}`)
   }
   if (options.trustedLogin && !options.trustedPrincipal) options.trustedPrincipal = options.trustedLogin
@@ -92,7 +109,7 @@ export function tailscaleJson(argv) {
 async function buildTailscalePlan(options, io, deps) {
   const status = deps.tailscaleJson(['status', '--json'])
   const serve = deps.tailscaleJson(['serve', 'status', '--json'])
-  const first = createTailscalePlan(status, serve)
+  const first = createTailscalePlan(status, serve, { listenPort: options.listenPort })
   let login = options.trustedPrincipal
   if (!login && isInteractive(io)) {
     login = await ask(`Trusted Tailscale login [${first.inferredLogin}]: `, io) || first.inferredLogin
@@ -102,7 +119,7 @@ async function buildTailscalePlan(options, io, deps) {
     }
     login = first.inferredLogin
   }
-  return createTailscalePlan(status, serve, { trustedLogin: login })
+  return createTailscalePlan(status, serve, { trustedLogin: login, listenPort: options.listenPort })
 }
 
 export async function resolveSetupProvider(options, detected, io, { controlPlane } = {}) {
@@ -120,7 +137,7 @@ async function buildHeadscaleTcpPlan(options, io, deps, { allowOfficial = false 
   if (isInteractive(io)) {
     io.stdout.write(
       'Headscale TCP Serve is private reachability only. It does not prove who you are.\n' +
-      'The gateway will terminate TLS on 127.0.0.1:3088 with an operator-supplied certificate\n' +
+      `The gateway will terminate TLS on ${GATEWAY_HOST}:${collected.listenPort ?? GATEWAY_PORT} with an operator-supplied certificate\n` +
       'and authenticate with a generated gateway credential (not a user-chosen password).\n',
     )
     const eofMessage = 'dsh-one-gateway: setup ended before required Headscale TCP Serve values were collected; rerun with --tls-cert, --tls-key, and --credential-store'
@@ -137,6 +154,7 @@ async function buildHeadscaleTcpPlan(options, io, deps, { allowOfficial = false 
   const status = deps.tailscaleJson(['status', '--json'])
   const serve = deps.tailscaleJson(['serve', 'status', '--json'])
   return createHeadscaleTcpPlan(status, serve, {
+    listenPort: collected.listenPort,
     trustedPrincipal: collected.trustedPrincipal,
     tlsCertPath: collected.tlsCert,
     tlsKeyPath: collected.tlsKey,
@@ -170,6 +188,7 @@ async function buildCloudflarePlan(options, io, deps) {
     throw new Error('cloudflare-access setup requires --external-origin, --team-origin, --application-audience, and --trusted-principal')
   }
   const plan = createCloudflarePlan({
+    listenPort: collected.listenPort,
     externalOrigin: collected.externalOrigin,
     teamOrigin: collected.teamOrigin,
     applicationAudience: collected.applicationAudience,

@@ -1,11 +1,31 @@
 import { dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { assertSafeConfig } from './core/config.mjs'
-import { PACKAGE_NAME } from './core/constants.mjs'
+import { PACKAGE_NAME, UPSTREAM_ORIGIN } from './core/constants.mjs'
 import { requiredExecutables } from './providers/registry.mjs'
 
 export const name = PACKAGE_NAME
-export const inject = ['subprocess']
+export const inject = ['subprocess', 'webServer']
+
+// Resolve on demand: the Token listener may register after this plugin.
+export function launchToken(ctx) {
+  if (ctx.webServer.getOrigin() !== UPSTREAM_ORIGIN) return undefined
+  const entries = []
+  ctx.emit(ctx.webServer, 'webserver/entry-url', UPSTREAM_ORIGIN, entries)
+  // Before the standalone Token provider, Connection owned the entry URL.
+  if (!entries.length) {
+    const connection = ctx.get?.('connection')
+    if (typeof connection?.authenticatedUrl === 'function') {
+      entries.push({ label: 'dsh web', url: connection.authenticatedUrl(UPSTREAM_ORIGIN) })
+    }
+  }
+  for (const entry of entries) {
+    if (entry.label !== 'dsh web' || !URL.canParse(entry.url)) continue
+    const url = new URL(entry.url)
+    const tokens = url.searchParams.getAll('token')
+    if (url.origin === UPSTREAM_ORIGIN && url.pathname === '/' && tokens.length === 1 && tokens[0]) return tokens[0]
+  }
+}
 
 const here = dirname(fileURLToPath(import.meta.url))
 const sidecarFile = join(here, 'sidecar.mjs')
@@ -36,8 +56,19 @@ export function apply(ctx, suppliedConfig = {}) {
           argv: [node, sidecarFile],
           cwd: here,
           env,
-          stdio: { stdin: 'ignore', stdout: { maxBytes: 131072 }, stderr: { maxBytes: 131072 } },
+          stdio: { stdin: 'ignore', control: 'pipe', stdout: { maxBytes: 131072 }, stderr: { maxBytes: 131072 } },
           graceMs: 5_000,
+        })
+        // Never put the launch token in argv, the environment or the profile.
+        const channel = handle.control
+        channel?.on('error', () => channel.destroy())
+        channel?.on('data', bytes => {
+          for (const byte of bytes) {
+            if (disposed || byte !== 1) return channel.destroy()
+            let token
+            try { token = launchToken(ctx) } catch { /* fail closed during reload */ }
+            channel.write(JSON.stringify(token ?? null) + '\n')
+          }
         })
         handle.done.then(
           outcome => {

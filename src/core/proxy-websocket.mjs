@@ -32,18 +32,19 @@ export function writeUpgradeDenied(socket, statusCode, reason) {
   )
 }
 
-export function proxyWebSocket(request, socket, head, { path, externalOrigin }) {
+export function proxyWebSocket(request, socket, head, { path, externalOrigin, session }) {
   let upgraded = false
   let normalResponse = false
-  const upstream = upstreamRequest(
-    upstreamOptions(path, request.method, rewriteWebSocketHeaders(request.headers)),
-  )
+  const outgoing = rewriteWebSocketHeaders(request.headers)
+  if (session) outgoing.cookie = session.cookie
+  const upstream = upstreamRequest(upstreamOptions(path, request.method, outgoing))
   upstream.once('timeout', () => upstream.destroy(new Error('upstream timed out')))
   upstream.once('error', () => {
     if (upgraded || normalResponse) socket.destroy()
     else writeUpgradeDenied(socket, 502, 'Bad Gateway')
   })
   upstream.once('response', upstreamResponse => {
+    if (upstreamResponse.statusCode === 401) session?.invalidate?.()
     normalResponse = true
     const headers = rewriteDownstreamHeaders(upstreamResponse.headers, externalOrigin)
     socket.write(responseStatusLine(upstreamResponse))
